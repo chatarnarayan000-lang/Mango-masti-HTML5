@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#102b24">
+<meta name="description" content="Mango Masti: catch mangoes, dodge coconuts, and beat your high score!">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<title>Mango Masti — Jungle Catch</title>
+<style>
+:root{--ink:#f7ffe9;--lime:#c7f36b;--pink:#ff7d89}
+*{box-sizing:border-box}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#102b24;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+body{display:grid;place-items:center}
+#game{position:relative;width:min(100vw,520px);height:min(100dvh,900px);overflow:hidden;background:linear-gradient(#153d35 0%,#24634a 55%,#163c2c 100%);isolation:isolate}
+canvas{width:100%;height:100%;display:block}
+.hud{position:absolute;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:#09241edb;border:1px solid #ffffff30;border-radius:999px;padding:8px 13px;font-weight:800;font-size:14px;box-shadow:0 4px 15px #0003}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;padding:24px;background:#071d19a8;backdrop-filter:blur(5px)}
+.panel{width:min(100%,370px);text-align:center;background:linear-gradient(145deg,#245943,#12372f);border:2px solid #c7f36b70;border-radius:28px;padding:25px 22px;box-shadow:0 18px 55px #0008}
+h1{font-size:clamp(32px,9vw,48px);line-height:1;margin:0 0 10px;color:#d8ff83;letter-spacing:-1.5px}
+.panel p{line-height:1.5;color:#e5f6df;margin:12px 0 20px}
+button{border:0;border-radius:16px;padding:14px 25px;background:linear-gradient(180deg,#e1ff91,#a8e64e);color:#183526;font-size:17px;font-weight:900;box-shadow:0 5px 0 #669c35;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 2px 0 #669c35}
+.small{font-size:12px;color:#b9d9c2;margin-top:16px}
+.controls{position:absolute;bottom:20px;left:0;right:0;display:flex;justify-content:space-between;padding:0 22px;pointer-events:none}
+.ctrl{pointer-events:auto;width:74px;height:64px;border-radius:20px;background:#09241e99;border:1px solid #ffffff45;color:white;font-size:28px;font-weight:900;box-shadow:0 5px 0 #061a16aa;user-select:none}
+.ctrl:active{background:#c7f36b;color:#17372a}
+#toast{position:absolute;top:76px;left:0;right:0;text-align:center;font-weight:900;font-size:20px;text-shadow:0 3px 5px #000;pointer-events:none;opacity:0;transition:opacity .2s}
+@media (min-width:600px){#game{height:min(92dvh,900px);border:2px solid #8bbd7d;border-radius:24px}}
+</style>
+</head>
+<body>
+<div id="game">
+ <canvas id="c" aria-label="Mango Masti game"></canvas>
+ <div class="hud"><div class="pill">🥭 स्कोर: <span id="score">0</span></div><div class="pill">❤️ <span id="lives">3</span>　🏆 <span id="best">0</span></div></div>
+ <div id="toast"></div>
+ <div class="controls"><button class="ctrl" id="left" aria-label="बायें">◀</button><button class="ctrl" id="right" aria-label="दायें">▶</button></div>
+ <div id="overlay"><div class="panel"><h1>🥭 MANGO<br>MASTI!</h1><p>बंदर मोंटू की आम पार्टी बचाओ!<br>🥭 आम पकड़ो = <b>+10</b><br>🥥 नारियल से बचो = वरना एक जान कम!</p><button id="start">खेल शुरू करो!</button><div class="small">मोबाइल: ◀ ▶ दबाओ या स्क्रीन पर उंगली खिसकाओ<br>कंप्यूटर: ← → एरो कीज़</div></div></div>
+</div>
+<script>
+(()=>{
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
+const scoreEl=document.getElementById('score'),livesEl=document.getElementById('lives'),bestEl=document.getElementById('best');
+const overlay=document.getElementById('overlay'),startBtn=document.getElementById('start'),toast=document.getElementById('toast');
+let W=0,H=0,dpr=1,score=0,lives=3,best=Number(localStorage.getItem('mangoMastiBest')||0),running=false,last=0,spawn=0,items=[],particles=[],shake=0;
+let player={x:0,y:0,w:58,h:66,target:0};
+bestEl.textContent=best;
+function resize(){const r=canvas.getBoundingClientRect();dpr=Math.min(devicePixelRatio||1,2);W=r.width;H=r.height;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);player.y=H-125;player.x=player.target=Math.max(34,Math.min(W-34,player.x||W/2));}
+new ResizeObserver(resize).observe(canvas);
+function roundedRect(x,y,w,h,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill()}
+function background(){
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#174b3e');g.addColorStop(1,'#102e25');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // distant jungle silhouettes
+ for(let i=0;i<9;i++){let x=(i*83+13)%W;ctx.fillStyle=i%2?'#1b5740':'#205f45';ctx.beginPath();ctx.arc(x,105+(i%3)*48,48,0,Math.PI*2);ctx.fill();ctx.fillRect(x-9,130+(i%3)*48,18,H);}
+ // grass
+ ctx.fillStyle='#173e2c';ctx.fillRect(0,H-70,W,70);
+ for(let i=0;i<W;i+=17){ctx.strokeStyle='#72a94d';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(i,H-8);ctx.lineTo(i-5,H-23-(i%4)*3);ctx.stroke();}
+}
+function drawMonkey(){
+ const x=player.x,y=player.y;
+ // tail
+ ctx.strokeStyle='#a96737';ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(x+23,y+38);ctx.quadraticCurveTo(x+57,y+35,x+43,y+4);ctx.stroke();
+ // body
+ roundedRect(x-23,y+18,46,43,18,'#a96737');
+ // ears and head
+ ctx.fillStyle='#a96737';ctx.beginPath();ctx.arc(x-20,y+11,12,0,Math.PI*2);ctx.arc(x+20,y+11,12,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.arc(x,y+10,25,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#f2c59a';ctx.beginPath();ctx.ellipse(x,y+17,17,13,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#231d19';ctx.beginPath();ctx.arc(x-8,y+7,3,0,Math.PI*2);ctx.arc(x+8,y+7,3,0,Math.PI*2);ctx.fill();
+ ctx.strokeStyle='#62351f';ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y+17,6,.2,Math.PI-.2);ctx.stroke();
+ // arms
+ ctx.strokeStyle='#a96737';ctx.lineWidth=9;ctx.beginPath();ctx.moveTo(x-17,y+31);ctx.lineTo(x-30,y+47);ctx.moveTo(x+17,y+31);ctx.lineTo(x+30,y+47);ctx.stroke();
+}
+function drawMango(o){ctx.save();ctx.translate(o.x,o.y);ctx.rotate(Math.sin(o.spin)*.18);ctx.fillStyle='#ffbf35';ctx.beginPath();ctx.moveTo(0,-14);ctx.bezierCurveTo(20,-18,20,8,0,17);ctx.bezierCurveTo(-18,11,-17,-12,0,-14);ctx.fill();ctx.fillStyle='#55b85c';ctx.beginPath();ctx.ellipse(7,-16,8,3,-.5,0,Math.PI*2);ctx.fill();ctx.restore();}
+function drawCoco(o){ctx.fillStyle='#8d5733';ctx.beginPath();ctx.arc(o.x,o.y,15,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d29a61';ctx.lineWidth=2;ctx.beginPath();ctx.arc(o.x,o.y,10,0,Math.PI*2);ctx.stroke();ctx.fillStyle='#35251d';ctx.beginPath();ctx.arc(o.x-5,o.y-3,2,0,7);ctx.arc(o.x+4,o.y-3,2,0,7);ctx.arc(o.x,o.y+5,2,0,7);ctx.fill();}
+function burst(x,y,color){for(let i=0;i<10;i++)particles.push({x,y,vx:(Math.random()-.5)*4,vy:(Math.random()-.7)*4,life:35,color});}
+function say(t){toast.textContent=t;toast.style.opacity=1;clearTimeout(say.timer);say.timer=setTimeout(()=>toast.style.opacity=0,650);}
+function update(dt){
+ player.x+=(player.target-player.x)*Math.min(1,dt*.018);
+ spawn-=dt;if(spawn<=0){items.push({x:25+Math.random()*(W-50),y:-25,type:Math.random()<.73?'mango':'coco',speed:2.4+Math.random()*1.7+score*.012,spin:Math.random()*7});spawn=Math.max(280,760-score*2)+Math.random()*260;}
+ for(let i=items.length-1;i>=0;i--){let o=items[i];o.y+=o.speed*dt*.06;o.spin+=dt*.004;
+ if(Math.abs(o.x-player.x)<34&&Math.abs(o.y-(player.y+30))<34){if(o.type==='mango'){score+=10;burst(o.x,o.y,'#ffd04b');say('+10 🥭');}else{lives--;shake=12;burst(o.x,o.y,'#d99a65');say('ओह! नारियल 🥥');}items.splice(i,1);continue;}
+ if(o.y>H+30)items.splice(i,1);
+ }
+ for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.12;p.life--;if(p.life<=0)particles.splice(i,1);}
+ scoreEl.textContent=score;livesEl.textContent=lives;
+ if(lives<=0)endGame();
+}
+function draw(){
+ ctx.save();if(shake>0){ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);shake*=.82;}
+ background();items.forEach(o=>o.type==='mango'?drawMango(o):drawCoco(o));drawMonkey();
+ particles.forEach(p=>{ctx.globalAlpha=p.life/35;ctx.fillStyle=p.color;ctx.beginPath();ctx.arc(p.x,p.y,3,0,7);ctx.fill();});ctx.globalAlpha=1;
+ ctx.restore();
+}
+function loop(t){if(!running)return;let dt=Math.min(40,t-last||16);last=t;update(dt);draw();if(running)requestAnimationFrame(loop);}
+function start(){score=0;lives=3;items=[];particles=[];spawn=300;running=true;player.x=player.target=W/2;overlay.style.display='none';last=performance.now();requestAnimationFrame(loop);}
+function endGame(){running=false;best=Math.max(best,score);localStorage.setItem('mangoMastiBest',best);bestEl.textContent=best;overlay.style.display='grid';overlay.querySelector('h1').innerHTML='खेल खत्म!<br>🐵';overlay.querySelector('p').innerHTML=`मोंटू ने <b>${score}</b> पॉइंट कमाए!<br>आपका बेस्ट स्कोर: <b>${best}</b><br>एक बार फिर कोशिश करें?`;startBtn.textContent='फिर से खेलें';}
+function move(x){player.target=Math.max(32,Math.min(W-32,x));}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowLeft'){e.preventDefault();move(player.target-48)}if(e.key==='ArrowRight'){e.preventDefault();move(player.target+48)}if(e.key===' '&&!running)start();});
+document.getElementById('left').addEventListener('pointerdown',e=>{e.preventDefault();move(player.target-65)});
+document.getElementById('right').addEventListener('pointerdown',e=>{e.preventDefault();move(player.target+65)});
+canvas.addEventListener('pointerdown',e=>{if(running)move(e.clientX-canvas.getBoundingClientRect().left)});
+canvas.addEventListener('pointermove',e=>{if(running&&e.buttons)move(e.clientX-canvas.getBoundingClientRect().left)});
+startBtn.addEventListener('click',start);
+resize();draw();
+})();
+</script>
+<script>if ("serviceWorker" in navigator) { window.addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(console.error)); }</script>
+</body></html>
